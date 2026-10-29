@@ -66,30 +66,30 @@ const softballLayoutLibrary = {
     key: "softball-9-standard",
     label: "Standard Layout",
     slots: [
-      { role: "P", roleLabel: "Pitcher", positionLabel: "Pitcher", x: 0.5, y: 0.6 },
-      { role: "C", roleLabel: "Catcher", positionLabel: "Catcher", x: 0.5, y: 0.81 },
-      { role: "1B", roleLabel: "First Base", positionLabel: "First Base", x: 0.68, y: 0.56 },
-      { role: "2B", roleLabel: "Second Base", positionLabel: "Second Base", x: 0.58, y: 0.4 },
-      { role: "3B", roleLabel: "Third Base", positionLabel: "Third Base", x: 0.32, y: 0.56 },
-      { role: "SS", roleLabel: "Shortstop", positionLabel: "Shortstop", x: 0.42, y: 0.4 },
-      { role: "LF", roleLabel: "Left Field", positionLabel: "Left Field", x: 0.22, y: 0.24 },
+      { role: "P", roleLabel: "Pitcher", positionLabel: "Pitcher", x: 0.5, y: 0.76 },
+      { role: "C", roleLabel: "Catcher", positionLabel: "Catcher", x: 0.5, y: 0.905 },
+      { role: "1B", roleLabel: "First Base", positionLabel: "First Base", x: 0.84, y: 0.68 },
+      { role: "2B", roleLabel: "Second Base", positionLabel: "Second Base", x: 0.64, y: 0.44 },
+      { role: "3B", roleLabel: "Third Base", positionLabel: "Third Base", x: 0.16, y: 0.68 },
+      { role: "SS", roleLabel: "Shortstop", positionLabel: "Shortstop", x: 0.36, y: 0.44 },
+      { role: "LF", roleLabel: "Left Field", positionLabel: "Left Field", x: 0.25, y: 0.32 },
       { role: "CF", roleLabel: "Centre Field", positionLabel: "Centre Field", x: 0.5, y: 0.15 },
-      { role: "RF", roleLabel: "Right Field", positionLabel: "Right Field", x: 0.78, y: 0.24 },
+      { role: "RF", roleLabel: "Right Field", positionLabel: "Right Field", x: 0.75, y: 0.32 },
     ],
   },
   10: {
     key: "softball-10-standard",
     label: "Standard Layout",
     slots: [
-      { role: "P", roleLabel: "Pitcher", positionLabel: "Pitcher", x: 0.5, y: 0.6 },
-      { role: "C", roleLabel: "Catcher", positionLabel: "Catcher", x: 0.5, y: 0.81 },
-      { role: "1B", roleLabel: "First Base", positionLabel: "First Base", x: 0.68, y: 0.56 },
-      { role: "2B", roleLabel: "Second Base", positionLabel: "Second Base", x: 0.58, y: 0.4 },
-      { role: "3B", roleLabel: "Third Base", positionLabel: "Third Base", x: 0.32, y: 0.56 },
-      { role: "SS", roleLabel: "Shortstop", positionLabel: "Shortstop", x: 0.42, y: 0.4 },
-      { role: "LF", roleLabel: "Left Field", positionLabel: "Left Field", x: 0.2, y: 0.24 },
-      { role: "CF", roleLabel: "Centre Field", positionLabel: "Centre Field", x: 0.5, y: 0.15 },
-      { role: "RF", roleLabel: "Right Field", positionLabel: "Right Field", x: 0.8, y: 0.24 },
+      { role: "P", roleLabel: "Pitcher", positionLabel: "Pitcher", x: 0.5, y: 0.76 },
+      { role: "C", roleLabel: "Catcher", positionLabel: "Catcher", x: 0.5, y: 0.905 },
+      { role: "1B", roleLabel: "First Base", positionLabel: "First Base", x: 0.84, y: 0.68 },
+      { role: "2B", roleLabel: "Second Base", positionLabel: "Second Base", x: 0.64, y: 0.46 },
+      { role: "3B", roleLabel: "Third Base", positionLabel: "Third Base", x: 0.16, y: 0.68 },
+      { role: "SS", roleLabel: "Shortstop", positionLabel: "Shortstop", x: 0.36, y: 0.46 },
+      { role: "LF", roleLabel: "Left Field", positionLabel: "Left Field", x: 0.24, y: 0.26 },
+      { role: "CF", roleLabel: "Centre Field", positionLabel: "Centre Field", x: 0.5, y: 0.115 },
+      { role: "RF", roleLabel: "Right Field", positionLabel: "Right Field", x: 0.76, y: 0.26 },
       { role: "RV", roleLabel: "Rover", positionLabel: "Short Field", x: 0.5, y: 0.3 },
     ],
   },
@@ -5775,6 +5775,103 @@ function renderBench() {
   `;
 }
 
+function formatFieldNumber(value) {
+  return Math.round(value * 10) / 10;
+}
+
+function circleThroughPoints(a, b, c) {
+  const determinant = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+  const cx = (
+    (a.x * a.x + a.y * a.y) * (b.y - c.y)
+    + (b.x * b.x + b.y * b.y) * (c.y - a.y)
+    + (c.x * c.x + c.y * c.y) * (a.y - b.y)
+  ) / determinant;
+  const cy = (
+    (a.x * a.x + a.y * a.y) * (c.x - b.x)
+    + (b.x * b.x + b.y * b.y) * (a.x - c.x)
+    + (c.x * c.x + c.y * c.y) * (b.x - a.x)
+  ) / determinant;
+
+  return {
+    cx,
+    cy,
+    r: Math.hypot(a.x - cx, a.y - cy),
+  };
+}
+
+function getSoftballFieldGeometry() {
+  const view = { width: 1000, height: 1200 };
+  const home = { x: 500, y: 1000 };
+  const base = 200;
+  const first = { x: home.x + base, y: home.y - base };
+  const third = { x: home.x - base, y: home.y - base };
+  const second = { x: home.x, y: home.y - base * 2 };
+  const mound = { x: home.x, y: home.y - base };
+  const edge = 58;
+  const leftFoul = { x: edge, y: home.y - (home.x - edge) };
+  const rightFoul = { x: view.width - edge, y: leftFoul.y };
+  const apex = { x: view.width / 2, y: 76 };
+
+  return {
+    view,
+    home,
+    first,
+    second,
+    third,
+    mound,
+    leftFoul,
+    rightFoul,
+    apex,
+    fence: circleThroughPoints(leftFoul, apex, rightFoul),
+    dirtRadius: 292,
+    moundRadius: 52,
+  };
+}
+
+function buildHomePlatePath(cx, cy) {
+  const halfWidth = 16;
+  const top = cy - 6;
+  const shoulder = cy + 10;
+  const point = cy + 28;
+  return `M ${cx - halfWidth} ${top} H ${cx + halfWidth} L ${cx + halfWidth} ${shoulder} L ${cx} ${point} L ${cx - halfWidth} ${shoulder} Z`;
+}
+
+function buildSoftballBaseMarkup(point) {
+  const x = formatFieldNumber(point.x);
+  const y = formatFieldNumber(point.y);
+  return `<rect class="softball-base-mark" x="${x - 11}" y="${y - 11}" width="22" height="22" transform="rotate(45 ${x} ${y})"></rect>`;
+}
+
+function buildSoftballLinesPath(geometry) {
+  const n = formatFieldNumber;
+  const { fence, leftFoul, rightFoul } = geometry;
+
+  return [
+    `M ${n(geometry.third.x)} ${n(geometry.third.y)} L ${n(geometry.home.x)} ${n(geometry.home.y)} L ${n(geometry.first.x)} ${n(geometry.first.y)} L ${n(geometry.second.x)} ${n(geometry.second.y)} Z`,
+    `M ${n(geometry.third.x)} ${n(geometry.third.y)} L ${n(leftFoul.x)} ${n(leftFoul.y)}`,
+    `M ${n(geometry.first.x)} ${n(geometry.first.y)} L ${n(rightFoul.x)} ${n(rightFoul.y)}`,
+    `M ${n(leftFoul.x)} ${n(leftFoul.y)} A ${n(fence.r)} ${n(fence.r)} 0 1 1 ${n(rightFoul.x)} ${n(rightFoul.y)}`,
+  ].join(" ");
+}
+
+function getSoftballFieldMarkup() {
+  const geometry = getSoftballFieldGeometry();
+  const n = formatFieldNumber;
+
+  return `
+    <svg class="softball-field" viewBox="0 0 ${geometry.view.width} ${geometry.view.height}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      <circle class="softball-dirt" cx="${n(geometry.mound.x)}" cy="${n(geometry.mound.y)}" r="${n(geometry.dirtRadius)}"></circle>
+      <polygon class="softball-diamond" points="${n(geometry.home.x)},${n(geometry.home.y)} ${n(geometry.first.x)},${n(geometry.first.y)} ${n(geometry.second.x)},${n(geometry.second.y)} ${n(geometry.third.x)},${n(geometry.third.y)}"></polygon>
+      <path class="softball-lines" d="${buildSoftballLinesPath(geometry)}"></path>
+      <circle class="softball-mound" cx="${n(geometry.mound.x)}" cy="${n(geometry.mound.y)}" r="${n(geometry.moundRadius)}"></circle>
+      ${buildSoftballBaseMarkup(geometry.first)}
+      ${buildSoftballBaseMarkup(geometry.second)}
+      ${buildSoftballBaseMarkup(geometry.third)}
+      <path class="softball-home-plate" d="${buildHomePlatePath(geometry.home.x, geometry.home.y)}"></path>
+    </svg>
+  `;
+}
+
 function getPitchMarkingsMarkup(sportType) {
   const safeSportType = normaliseSportType(sportType);
 
@@ -5805,18 +5902,7 @@ function getPitchMarkingsMarkup(sportType) {
   }
 
   if (safeSportType === "softball") {
-    return `
-      <div class="softball-outfield-arc" aria-hidden="true"></div>
-      <div class="softball-infield-dirt" aria-hidden="true"></div>
-      <div class="softball-infield-diamond" aria-hidden="true"></div>
-      <div class="softball-foul-line left" aria-hidden="true"></div>
-      <div class="softball-foul-line right" aria-hidden="true"></div>
-      <div class="softball-base home" aria-hidden="true"></div>
-      <div class="softball-base first" aria-hidden="true"></div>
-      <div class="softball-base second" aria-hidden="true"></div>
-      <div class="softball-base third" aria-hidden="true"></div>
-      <div class="softball-pitcher-circle" aria-hidden="true"></div>
-    `;
+    return getSoftballFieldMarkup();
   }
 
   return `
@@ -7394,10 +7480,59 @@ async function downloadLineupImage() {
   }
 }
 
+function getExportCanvasSize() {
+  const width = 1400;
+  const sportType = state.config.sportType || "football";
+
+  if (sportType !== "softball") {
+    return { width, height: 2000 };
+  }
+
+  const frame = getExportFrame(width, 2000);
+  const benchRows = Math.max(1, Math.ceil(state.lineup.benchIds.length / 2));
+  const height = Math.max(1960, frame.benchCardsY + benchRows * 114 + 80);
+  return { width, height };
+}
+
+function getExportFrame(width) {
+  const sportType = state.config.sportType || "football";
+
+  if (sportType === "softball") {
+    const fieldWidth = Math.min(width - 180, 1100);
+    const fieldHeight = Math.round(fieldWidth * 1.2);
+    const pitchRect = {
+      x: Math.round((width - fieldWidth) / 2),
+      y: 188,
+      width: fieldWidth,
+      height: fieldHeight,
+      radius: 40,
+    };
+
+    return {
+      pitchRect,
+      benchTitleY: pitchRect.y + pitchRect.height + 64,
+      benchCardsY: pitchRect.y + pitchRect.height + 88,
+    };
+  }
+
+  return {
+    pitchRect: {
+      x: 90,
+      y: 220,
+      width: width - 180,
+      height: 1360,
+      radius: 42,
+    },
+    benchTitleY: 1675,
+    benchCardsY: 1700,
+  };
+}
+
 async function createLineupBlob() {
+  const { width, height } = getExportCanvasSize();
   const canvas = document.createElement("canvas");
-  canvas.width = 1400;
-  canvas.height = 2000;
+  canvas.width = width;
+  canvas.height = height;
   const context = canvas.getContext("2d");
 
   drawExportBackground(context, canvas.width, canvas.height);
@@ -7560,62 +7695,107 @@ function drawExportCricketField(context, width, pitchRect) {
   context.stroke();
 }
 
-function drawExportSoftballField(context, width, pitchRect) {
+function traceHomePlate(context, cx, cy) {
+  const halfWidth = 16;
+  const top = cy - 6;
+  const shoulder = cy + 10;
+  const point = cy + 28;
+  context.moveTo(cx - halfWidth, top);
+  context.lineTo(cx + halfWidth, top);
+  context.lineTo(cx + halfWidth, shoulder);
+  context.lineTo(cx, point);
+  context.lineTo(cx - halfWidth, shoulder);
+  context.closePath();
+}
+
+function traceSoftballLines(context, geometry) {
+  const start = Math.atan2(geometry.leftFoul.y - geometry.fence.cy, geometry.leftFoul.x - geometry.fence.cx);
+  const end = Math.atan2(geometry.rightFoul.y - geometry.fence.cy, geometry.rightFoul.x - geometry.fence.cx);
+
+  context.moveTo(geometry.third.x, geometry.third.y);
+  context.lineTo(geometry.home.x, geometry.home.y);
+  context.lineTo(geometry.first.x, geometry.first.y);
+  context.lineTo(geometry.second.x, geometry.second.y);
+  context.closePath();
+  context.moveTo(geometry.third.x, geometry.third.y);
+  context.lineTo(geometry.leftFoul.x, geometry.leftFoul.y);
+  context.moveTo(geometry.first.x, geometry.first.y);
+  context.lineTo(geometry.rightFoul.x, geometry.rightFoul.y);
+  context.moveTo(geometry.leftFoul.x, geometry.leftFoul.y);
+  context.arc(geometry.fence.cx, geometry.fence.cy, geometry.fence.r, start, end, false);
+}
+
+function drawExportSoftballField(context, pitchRect) {
+  const geometry = getSoftballFieldGeometry();
+
+  context.save();
   roundRect(context, pitchRect.x, pitchRect.y, pitchRect.width, pitchRect.height, pitchRect.radius);
-  context.fillStyle = "#1f7148";
+  context.clip();
+  context.fillStyle = "#2c7a4c";
+  context.fillRect(pitchRect.x, pitchRect.y, pitchRect.width, pitchRect.height);
+
+  context.translate(pitchRect.x, pitchRect.y);
+  context.scale(pitchRect.width / geometry.view.width, pitchRect.height / geometry.view.height);
+
+  context.fillStyle = "#d7b07a";
+  context.beginPath();
+  context.arc(geometry.mound.x, geometry.mound.y, geometry.dirtRadius, 0, Math.PI * 2);
   context.fill();
 
-  context.fillStyle = "#c9a36a";
+  context.fillStyle = "#c49255";
   context.beginPath();
-  context.moveTo(width / 2, pitchRect.y + pitchRect.height * 0.2);
-  context.lineTo(pitchRect.x + pitchRect.width * 0.82, pitchRect.y + pitchRect.height * 0.54);
-  context.lineTo(width / 2, pitchRect.y + pitchRect.height * 0.88);
-  context.lineTo(pitchRect.x + pitchRect.width * 0.18, pitchRect.y + pitchRect.height * 0.54);
+  context.moveTo(geometry.home.x, geometry.home.y);
+  context.lineTo(geometry.first.x, geometry.first.y);
+  context.lineTo(geometry.second.x, geometry.second.y);
+  context.lineTo(geometry.third.x, geometry.third.y);
   context.closePath();
   context.fill();
 
-  context.strokeStyle = "rgba(255,255,255,0.92)";
+  context.strokeStyle = "rgba(255,255,255,0.95)";
   context.lineWidth = 7;
+  context.lineJoin = "round";
+  context.lineCap = "round";
   context.beginPath();
-  context.moveTo(width / 2, pitchRect.y + pitchRect.height * 0.2);
-  context.lineTo(pitchRect.x + pitchRect.width * 0.82, pitchRect.y + pitchRect.height * 0.54);
-  context.lineTo(width / 2, pitchRect.y + pitchRect.height * 0.88);
-  context.lineTo(pitchRect.x + pitchRect.width * 0.18, pitchRect.y + pitchRect.height * 0.54);
-  context.closePath();
+  traceSoftballLines(context, geometry);
   context.stroke();
 
   context.beginPath();
-  context.arc(width / 2, pitchRect.y + pitchRect.height * 0.62, 52, 0, Math.PI * 2);
+  context.arc(geometry.mound.x, geometry.mound.y, geometry.moundRadius, 0, Math.PI * 2);
   context.stroke();
+
+  [geometry.first, geometry.second, geometry.third].forEach((point) => {
+    context.save();
+    context.translate(point.x, point.y);
+    context.rotate(Math.PI / 4);
+    context.fillStyle = "#ffffff";
+    context.fillRect(-11, -11, 22, 22);
+    context.restore();
+  });
+
+  context.beginPath();
+  traceHomePlate(context, geometry.home.x, geometry.home.y);
+  context.fillStyle = "#ffffff";
+  context.fill();
+  context.restore();
 }
 
 function drawExportPitch(context, width, height) {
-  const pitchRect = {
-    x: 90,
-    y: 220,
-    width: width - 180,
-    height: 1360,
-    radius: 42,
-  };
+  const { pitchRect } = getExportFrame(width, height);
   const sportType = state.config.sportType || "football";
   if (sportType === "rugby") {
     drawExportRugbyField(context, width, pitchRect);
   } else if (sportType === "cricket") {
     drawExportCricketField(context, width, pitchRect);
   } else if (sportType === "softball") {
-    drawExportSoftballField(context, width, pitchRect);
+    drawExportSoftballField(context, pitchRect);
   } else {
     drawExportFootballField(context, width, pitchRect);
   }
 }
 
-function drawExportPlayers(context, width) {
-  const pitchRect = {
-    x: 90,
-    y: 220,
-    width: width - 180,
-    height: 1360,
-  };
+function drawExportPlayers(context, width, height) {
+  const { pitchRect } = getExportFrame(width, height);
+  const sportType = state.config.sportType || "football";
 
   state.lineup.slots.forEach((slot) => {
     if (!slot.occupantId) {
@@ -7625,22 +7805,23 @@ function drawExportPlayers(context, width) {
     const player = findPlayer(slot.occupantId);
     const x = pitchRect.x + slot.x * pitchRect.width;
     const y = pitchRect.y + slot.y * pitchRect.height;
-    const isGoalkeeper = state.config.sportType === "football" && slot.role === "GK";
-    const cardWidth = isGoalkeeper ? 252 : 228;
-    const cardHeight = isGoalkeeper ? 140 : 120;
+    const isSoftball = sportType === "softball";
+    const isGoalkeeper = sportType === "football" && slot.role === "GK";
+    const cardWidth = isSoftball ? 168 : isGoalkeeper ? 252 : 228;
+    const cardHeight = isSoftball ? 82 : isGoalkeeper ? 140 : 120;
     const cardX = x - cardWidth / 2;
     const cardY = y - cardHeight / 2;
-    const cardRadius = isGoalkeeper ? 36 : 32;
+    const cardRadius = isSoftball ? 18 : isGoalkeeper ? 36 : 32;
 
     context.fillStyle = isGoalkeeper ? "#f2b84a" : "#ffffff";
-    context.strokeStyle = isGoalkeeper ? "#9d6c10" : "#0f6a3b";
-    context.lineWidth = 8;
+    context.strokeStyle = isSoftball ? "rgba(16, 58, 34, 0.16)" : isGoalkeeper ? "#9d6c10" : "#0f6a3b";
+    context.lineWidth = isSoftball ? 3 : 8;
     roundRect(context, cardX, cardY, cardWidth, cardHeight, cardRadius);
     context.fill();
     context.stroke();
 
     context.save();
-    roundRect(context, cardX + 6, cardY + 6, cardWidth - 12, cardHeight - 12, Math.max(18, cardRadius - 6));
+    roundRect(context, cardX + 6, cardY + 6, cardWidth - 12, cardHeight - 12, Math.max(12, cardRadius - 6));
     context.clip();
 
     context.fillStyle = "#102315";
@@ -7655,15 +7836,17 @@ function drawExportPlayers(context, width) {
 
 function drawExportBench(context, width, height) {
   const benchPlayers = state.lineup.benchIds.map((playerId) => findPlayer(playerId)).filter(Boolean);
+  const frame = getExportFrame(width, height);
 
   context.fillStyle = "#102315";
   context.font = "700 34px 'Space Grotesk', sans-serif";
-  context.fillText("Bench", 92, 1675);
+  context.textAlign = "left";
+  context.fillText("Bench", 92, frame.benchTitleY);
 
   if (benchPlayers.length === 0) {
     context.fillStyle = "#55705f";
     context.font = "600 26px 'Barlow', sans-serif";
-    context.fillText("No players on the bench", 92, 1720);
+    context.fillText("No players on the bench", 92, frame.benchCardsY + 20);
     return;
   }
 
@@ -7674,7 +7857,7 @@ function drawExportBench(context, width, height) {
     const column = index % 2;
     const row = Math.floor(index / 2);
     const x = 92 + column * (cardWidth + 24);
-    const y = 1700 + row * (cardHeight + 18);
+    const y = frame.benchCardsY + row * (cardHeight + 18);
     const absent = isPlayerAbsent(player.id);
 
     roundRect(context, x, y, cardWidth, cardHeight, 20);
