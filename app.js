@@ -2140,28 +2140,32 @@ function getComparisonLineup() {
   return ensureAdjustedLineup();
 }
 
-function getSlotComparison(index, activePlayerId) {
+function getSlotNamePair(index, activePlayer) {
   const otherSlot = getComparisonLineup()?.slots?.[index];
 
   if (!otherSlot) {
     return null;
   }
 
+  const activePlayerId = activePlayer?.id || null;
   const otherPlayerId = otherSlot.occupantId || null;
 
-  if (otherPlayerId === (activePlayerId || null)) {
+  if (otherPlayerId === activePlayerId) {
     return null;
   }
 
   const otherPlayer = otherPlayerId ? findPlayer(otherPlayerId) : null;
+  const activeName = activePlayer ? activePlayer.name : "Open";
+  const otherName = otherPlayer ? otherPlayer.name : "Open";
   const viewingSecondHalf = lineupView === "adjusted";
+  const startingName = viewingSecondHalf ? otherName : activeName;
+  const secondHalfName = viewingSecondHalf ? activeName : otherName;
 
   return {
-    label: viewingSecondHalf ? "1st" : "2nd",
-    name: otherPlayer ? otherPlayer.name : "Open",
-    title: viewingSecondHalf
-      ? `Starting team: ${otherPlayer ? otherPlayer.name : "open slot"}`
-      : `Second half: ${otherPlayer ? otherPlayer.name : "open slot"}`,
+    startingName,
+    secondHalfName,
+    startingIsCurrent: !viewingSecondHalf,
+    title: `Starting team: ${startingName}. Second half: ${secondHalfName}.`,
   };
 }
 
@@ -6089,10 +6093,13 @@ function renderPitch() {
           ? "Absent"
           : slot.positionLabel
         : "Tap to place";
-      const comparison = getSlotComparison(index, player?.id);
-      const comparisonMarkup = comparison
-        ? `<span class="player-counterpart" title="${escapeHtml(comparison.title)}">${escapeHtml(comparison.label)} ${escapeHtml(comparison.name)}</span>`
-        : "";
+      const namePair = getSlotNamePair(index, player);
+      const nameMarkup = namePair
+        ? `<span class="player-name-row has-pair" title="${escapeHtml(namePair.title)}">
+              <span class="player-name${namePair.startingIsCurrent ? "" : " is-other-half"}">${escapeHtml(namePair.startingName)}</span>
+              <span class="player-name${namePair.startingIsCurrent ? " is-other-half" : ""}">${escapeHtml(namePair.secondHalfName)}</span>
+            </span>`
+        : `<span class="player-name-row"><span class="player-name">${player ? escapeHtml(player.name) : "Open Slot"}</span></span>`;
 
       return `
         <div
@@ -6108,10 +6115,7 @@ function renderPitch() {
             data-target-index="${index}"
             data-empty="${player ? "false" : "true"}"
           >
-            <span class="player-name-row">
-              <span class="player-name">${player ? escapeHtml(player.name) : "Open Slot"}</span>
-              ${comparisonMarkup}
-            </span>
+            ${nameMarkup}
             <span class="player-meta">${escapeHtml(playerMeta)}</span>
           </button>
         </div>

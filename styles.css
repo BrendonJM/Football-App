@@ -2630,11 +2630,19 @@ textarea {
 
 .player-name-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: center;
   align-items: baseline;
-  gap: 4px 6px;
-  max-width: 100%;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.slot:has(.has-pair) {
+  width: max-content;
+}
+
+.slot:has(.has-pair) .player-token {
+  width: max-content;
 }
 
 .player-name {
@@ -2646,13 +2654,9 @@ textarea {
   text-shadow: none;
 }
 
-.player-counterpart {
-  color: #26429a;
-  font-size: 0.68rem;
-  font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: 0.01em;
-  max-width: 100%;
+.player-name.is-other-half {
+  color: #8d99a8;
+  font-weight: 600;
 }
 
 .pitch--cricket .player-name {
@@ -2677,10 +2681,6 @@ textarea {
 
 .pitch--softball .player-name {
   font-size: 0.86rem;
-}
-
-.pitch--softball .player-counterpart {
-  font-size: 0.58rem;
 }
 
 .pitch--softball .player-meta {
@@ -2719,14 +2719,17 @@ textarea {
   color: #10161d;
 }
 
-.player-token.goalkeeper .player-counterpart {
-  color: #5c3d08;
+.player-token.goalkeeper .player-name.is-other-half {
+  color: #7a6a4e;
 }
 
 .player-token.empty .player-name,
-.player-token.empty .player-meta,
-.player-token.empty .player-counterpart {
+.player-token.empty .player-meta {
   color: rgba(255, 255, 255, 0.96);
+}
+
+.player-token.empty .player-name.is-other-half {
+  color: rgba(255, 255, 255, 0.68);
 }
 
 .bench-list {
@@ -3563,10 +3566,6 @@ textarea {
     font-size: 0.72rem;
   }
 
-  .player-counterpart {
-    font-size: 0.54rem;
-  }
-
   .player-meta {
     font-size: 0.56rem;
   }
@@ -3601,10 +3600,6 @@ textarea {
 
   .player-name {
     font-size: 0.66rem;
-  }
-
-  .player-counterpart {
-    font-size: 0.5rem;
   }
 
   .player-meta {
