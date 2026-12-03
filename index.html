@@ -560,6 +560,14 @@
                   <div>
                     <p id="pitchEyebrow" class="eyebrow small-eyebrow">Live Layout</p>
                     <h2 id="pitchTitle">Football Field</h2>
+                    <div class="lineup-switcher">
+                      <div class="lineup-toggle" role="group" aria-label="Lineup">
+                        <button id="showStartingLineup" type="button" class="lineup-toggle-button is-active">Starting team</button>
+                        <button id="showAdjustedLineup" type="button" class="lineup-toggle-button">Second half</button>
+                      </div>
+                      <button id="copyStartingLineup" type="button" class="ghost-button hidden">Copy starting team</button>
+                    </div>
+                    <p id="lineupViewNote" class="lineup-view-note">This is the team that starts the game.</p>
                   </div>
                   <div id="pitchLegend" class="legend">
                     <span><i class="legend-dot gk-dot"></i>Goalkeeper</span>

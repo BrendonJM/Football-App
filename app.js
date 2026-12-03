@@ -274,6 +274,11 @@ const pitchTitle = document.querySelector("#pitchTitle");
 const pitchLegend = document.querySelector("#pitchLegend");
 const pitchPlayersSummary = document.querySelector("#pitchPlayersSummary");
 const pitchBenchSummary = document.querySelector("#pitchBenchSummary");
+const showStartingLineupButton = document.querySelector("#showStartingLineup");
+const showAdjustedLineupButton = document.querySelector("#showAdjustedLineup");
+const copyStartingLineupButton = document.querySelector("#copyStartingLineup");
+const lineupViewNote = document.querySelector("#lineupViewNote");
+let lineupView = "starting";
 const contactForm = document.querySelector("#contactForm");
 const contactIdInput = document.querySelector("#contactId");
 const contactNameInput = document.querySelector("#contactName");
@@ -647,6 +652,18 @@ fillEmptyPositionsButton.addEventListener("click", () => {
 
 resetLineupButton.addEventListener("click", () => {
   resetLineup();
+});
+
+showStartingLineupButton?.addEventListener("click", () => {
+  setLineupView("starting");
+});
+
+showAdjustedLineupButton?.addEventListener("click", () => {
+  setLineupView("adjusted");
+});
+
+copyStartingLineupButton?.addEventListener("click", () => {
+  copyStartingLineupToAdjusted();
 });
 
 copyImageButton.addEventListener("click", async () => {
@@ -1913,6 +1930,7 @@ function createStateFromPersisted(saved) {
     config: runtime.config,
     players: runtime.players,
     lineup: runtime.lineup,
+    adjustedLineup: runtime.adjustedLineup || cloneLineup(runtime.lineup),
     contactsByTeamId: sanitiseEntityMap(saved.contactsByTeamId),
     eventsByTeamId,
     rsvpsByEventId: sanitiseEntityMap(saved.rsvpsByEventId),
@@ -2088,12 +2106,123 @@ function hydrateTeamRuntime(teamRecord) {
   return applySavedLineup(runtime, teamRecord.lineup);
 }
 
+function cloneLineup(lineup) {
+  return {
+    formation: lineup.formation,
+    sportType: lineup.sportType,
+    slots: (lineup.slots || []).map((slot) => ({ ...slot })),
+    benchIds: [...(lineup.benchIds || [])],
+  };
+}
+
+function getActiveLineup() {
+  if (lineupView === "adjusted") {
+    ensureAdjustedLineup();
+    return state.adjustedLineup;
+  }
+
+  return state.lineup;
+}
+
+function ensureAdjustedLineup() {
+  if (!state.adjustedLineup) {
+    state.adjustedLineup = cloneLineup(state.lineup);
+  }
+
+  return state.adjustedLineup;
+}
+
+function installHydratedLineups(runtime) {
+  state.lineup = runtime.lineup;
+  state.adjustedLineup = runtime.adjustedLineup || cloneLineup(runtime.lineup);
+  lineupView = "starting";
+}
+
+function setLineupView(view) {
+  const nextView = view === "adjusted" ? "adjusted" : "starting";
+
+  if (nextView === lineupView) {
+    return;
+  }
+
+  if (nextView === "adjusted") {
+    ensureAdjustedLineup();
+  }
+
+  lineupView = nextView;
+  state.selectedTarget = null;
+  renderAll();
+}
+
+function copyStartingLineupToAdjusted() {
+  state.adjustedLineup = cloneLineup(state.lineup);
+  lineupView = "adjusted";
+  state.selectedTarget = null;
+  persistState();
+  setStatus(exportStatus, "Second half now matches the starting team.", false);
+  renderAll();
+}
+
+function assignLineupPlayers(lineup, slotAssignments, benchNames, availablePlayers, absentIds) {
+  const used = new Set();
+
+  lineup.slots.forEach((slot, index) => {
+    const playerName = slotAssignments?.[index];
+    const playerId = availablePlayers.get(playerName);
+
+    if (playerId && !used.has(playerId) && !absentIds.includes(playerId)) {
+      slot.occupantId = playerId;
+      used.add(playerId);
+    } else {
+      slot.occupantId = null;
+    }
+  });
+
+  lineup.benchIds = [];
+  (benchNames || []).forEach((name) => {
+    const playerId = availablePlayers.get(name);
+
+    if (playerId && !used.has(playerId) && !absentIds.includes(playerId)) {
+      lineup.benchIds.push(playerId);
+      used.add(playerId);
+    }
+  });
+
+  absentIds.forEach((playerId) => {
+    if (!lineup.benchIds.includes(playerId)) {
+      lineup.benchIds.push(playerId);
+    }
+    used.add(playerId);
+  });
+
+  return used;
+}
+
+function placeUnassignedPlayers(players, lineup, used) {
+  players.forEach((player) => {
+    if (used.has(player.id)) {
+      return;
+    }
+
+    const emptySlot = lineup.slots.find((slot) => !slot.occupantId);
+
+    if (emptySlot) {
+      emptySlot.occupantId = player.id;
+    } else {
+      lineup.benchIds.push(player.id);
+    }
+
+    used.add(player.id);
+  });
+}
+
 function applySavedLineup(runtime, savedLineup) {
   if (!savedLineup?.formation || !runtime.config.formations.includes(savedLineup.formation)) {
+    runtime.adjustedLineup = cloneLineup(runtime.lineup);
     return runtime;
   }
 
-  runtime.lineup = buildLineup(runtime.players, runtime.config.playersOnField, savedLineup.formation, runtime.config.sportType);
+  runtime.lineup = buildLineup([], runtime.config.playersOnField, savedLineup.formation, runtime.config.sportType);
 
   const availablePlayers = new Map(runtime.players.map((player) => [player.name, player.id]));
   const absentIds = [];
@@ -2106,48 +2235,28 @@ function applySavedLineup(runtime, savedLineup) {
   });
 
   runtime.lineup.absentIds = absentIds;
-  const used = new Set();
+  const used = assignLineupPlayers(
+    runtime.lineup,
+    savedLineup.slotAssignments,
+    savedLineup.bench,
+    availablePlayers,
+    absentIds,
+  );
+  placeUnassignedPlayers(runtime.players, runtime.lineup, used);
 
-  runtime.lineup.slots.forEach((slot, index) => {
-    const playerName = savedLineup.slotAssignments?.[index];
-    const playerId = availablePlayers.get(playerName);
-
-    if (playerId && !used.has(playerId) && !absentIds.includes(playerId)) {
-      slot.occupantId = playerId;
-      used.add(playerId);
-    } else {
-      slot.occupantId = null;
-    }
-  });
-
-  runtime.lineup.benchIds = [];
-  (savedLineup.bench || []).forEach((name) => {
-    const playerId = availablePlayers.get(name);
-
-    if (playerId && !used.has(playerId) && !absentIds.includes(playerId)) {
-      runtime.lineup.benchIds.push(playerId);
-      used.add(playerId);
-    }
-  });
-
-  absentIds.forEach((playerId) => {
-    if (!runtime.lineup.benchIds.includes(playerId)) {
-      runtime.lineup.benchIds.push(playerId);
-    }
-    used.add(playerId);
-  });
-
-  runtime.players.forEach((player) => {
-    if (!used.has(player.id)) {
-      const emptySlot = runtime.lineup.slots.find((slot) => !slot.occupantId);
-
-      if (emptySlot) {
-        emptySlot.occupantId = player.id;
-      } else {
-        runtime.lineup.benchIds.push(player.id);
-      }
-    }
-  });
+  runtime.adjustedLineup = buildLineup([], runtime.config.playersOnField, savedLineup.formation, runtime.config.sportType);
+  if (savedLineup.adjusted) {
+    const adjustedUsed = assignLineupPlayers(
+      runtime.adjustedLineup,
+      savedLineup.adjusted.slotAssignments,
+      savedLineup.adjusted.bench,
+      availablePlayers,
+      absentIds,
+    );
+    placeUnassignedPlayers(runtime.players, runtime.adjustedLineup, adjustedUsed);
+  } else {
+    runtime.adjustedLineup = cloneLineup(runtime.lineup);
+  }
 
   return runtime;
 }
@@ -2549,12 +2658,22 @@ function renderManagerControls() {
   const teamLabel = state.config.teamName || "Untitled team";
   const layoutLabel = getLayoutDisplayLabel(sportType, state.lineup.formation, state.config.playersOnField);
   const sportLabel = getSportDisplayName(sportType);
+  const viewingAdjusted = lineupView === "adjusted";
+  const lineupLabel = viewingAdjusted ? "Second half" : "Starting team";
 
   teamNameSummary.textContent = `${getSportIcon(sportType)} ${teamLabel}`;
   if (pitchEyebrow) {
-    pitchEyebrow.textContent = `${getSportIcon(sportType)} ${sportLabel} | ${layoutLabel}`;
+    pitchEyebrow.textContent = `${getSportIcon(sportType)} ${sportLabel} | ${layoutLabel} | ${lineupLabel}`;
   }
   pitchTitle.textContent = teamLabel;
+  showStartingLineupButton?.classList.toggle("is-active", !viewingAdjusted);
+  showAdjustedLineupButton?.classList.toggle("is-active", viewingAdjusted);
+  copyStartingLineupButton?.classList.toggle("hidden", !viewingAdjusted);
+  if (lineupViewNote) {
+    lineupViewNote.textContent = viewingAdjusted
+      ? "Move players for the second half. Copy Image includes both lineups."
+      : "This is the team that starts the game. Copy Image includes the second half as well.";
+  }
   selectionHint.textContent = state.selectedTarget
     ? describeSelection(state.selectedTarget)
     : "Select a player on the field or bench, then select another player or an empty position.";
@@ -2587,8 +2706,9 @@ function renderManagerControls() {
   }
 
   if (pitchPlayersSummary || pitchBenchSummary) {
-    const onFieldCount = state.lineup.slots.filter((slot) => slot.occupantId).length;
-    const benchCount = state.lineup.benchIds.filter(Boolean).length;
+    const activeLineup = getActiveLineup();
+    const onFieldCount = activeLineup.slots.filter((slot) => slot.occupantId).length;
+    const benchCount = activeLineup.benchIds.filter(Boolean).length;
     if (pitchPlayersSummary) {
       pitchPlayersSummary.textContent = `${onFieldCount} player${onFieldCount === 1 ? "" : "s"} on field`;
     }
@@ -3591,7 +3711,7 @@ async function ensureTeamExistsForContactSave() {
 
   state.config = nextRuntime.config;
   state.players = nextRuntime.players;
-  state.lineup = nextRuntime.lineup;
+  installHydratedLineups(nextRuntime);
   state.activeTeamId = teamId;
   upsertCurrentTeam();
   state.selectedTarget = null;
@@ -5742,7 +5862,7 @@ function formatTrainingPlanAsText(plan) {
 }
 
 function renderBench() {
-  const benchPlayers = state.lineup.benchIds.map((playerId, index) => ({
+  const benchPlayers = getActiveLineup().benchIds.map((playerId, index) => ({
     player: findPlayer(playerId),
     index,
   }));
@@ -5924,7 +6044,7 @@ function renderPitch() {
   pitch.className = `pitch pitch--${sportType}`;
   pitch.setAttribute("aria-label", getSportFieldLabel(sportType));
 
-  const slotMarkup = state.lineup.slots
+  const slotMarkup = getActiveLineup().slots
     .map((slot, index) => {
       const player = slot.occupantId ? findPlayer(slot.occupantId) : null;
       const isGoalkeeper = state.config.sportType === "football" && slot.role === "GK";
@@ -5985,7 +6105,7 @@ async function saveConfigFromForm() {
 
   state.config = nextRuntime.config;
   state.players = nextRuntime.players;
-  state.lineup = nextRuntime.lineup;
+  installHydratedLineups(nextRuntime);
   state.activeTeamId = teamId;
   upsertCurrentTeam();
   state.selectedTarget = null;
@@ -6198,8 +6318,10 @@ function swapOrMove(source, target) {
     return;
   }
 
+  const lineup = getActiveLineup();
+
   if (source.type === "bench" && target.type === "slot") {
-    const sourcePlayer = findPlayer(state.lineup.benchIds[source.index]);
+    const sourcePlayer = findPlayer(lineup.benchIds[source.index]);
 
     if (sourcePlayer && isPlayerAbsent(sourcePlayer.id)) {
       setStatus(exportStatus, `${sourcePlayer.name} is marked absent. Mark them available before moving them onto the field.`, true);
@@ -6210,25 +6332,25 @@ function swapOrMove(source, target) {
   }
 
   if (source.type === "slot" && target.type === "slot") {
-    const sourceOccupant = state.lineup.slots[source.index].occupantId;
-    const targetOccupant = state.lineup.slots[target.index].occupantId;
-    state.lineup.slots[source.index].occupantId = targetOccupant || null;
-    state.lineup.slots[target.index].occupantId = sourceOccupant || null;
+    const sourceOccupant = lineup.slots[source.index].occupantId;
+    const targetOccupant = lineup.slots[target.index].occupantId;
+    lineup.slots[source.index].occupantId = targetOccupant || null;
+    lineup.slots[target.index].occupantId = sourceOccupant || null;
   } else if (source.type === "bench" && target.type === "bench") {
-    const sourcePlayer = state.lineup.benchIds[source.index];
-    state.lineup.benchIds[source.index] = state.lineup.benchIds[target.index];
-    state.lineup.benchIds[target.index] = sourcePlayer;
+    const sourcePlayer = lineup.benchIds[source.index];
+    lineup.benchIds[source.index] = lineup.benchIds[target.index];
+    lineup.benchIds[target.index] = sourcePlayer;
   } else if (source.type === "slot" && target.type === "bench") {
-    const sourcePlayer = state.lineup.slots[source.index].occupantId;
-    const benchPlayer = state.lineup.benchIds[target.index];
-    state.lineup.slots[source.index].occupantId = benchPlayer || null;
-    state.lineup.benchIds[target.index] = sourcePlayer;
+    const sourcePlayer = lineup.slots[source.index].occupantId;
+    const benchPlayer = lineup.benchIds[target.index];
+    lineup.slots[source.index].occupantId = benchPlayer || null;
+    lineup.benchIds[target.index] = sourcePlayer;
   } else if (source.type === "bench" && target.type === "slot") {
-    const sourcePlayer = state.lineup.benchIds[source.index];
-    const slotPlayer = state.lineup.slots[target.index].occupantId;
-    state.lineup.benchIds[source.index] = slotPlayer || null;
-    state.lineup.slots[target.index].occupantId = sourcePlayer;
-    state.lineup.benchIds = state.lineup.benchIds.filter(Boolean);
+    const sourcePlayer = lineup.benchIds[source.index];
+    const slotPlayer = lineup.slots[target.index].occupantId;
+    lineup.benchIds[source.index] = slotPlayer || null;
+    lineup.slots[target.index].occupantId = sourcePlayer;
+    lineup.benchIds = lineup.benchIds.filter(Boolean);
   }
 
   state.selectedTarget = null;
@@ -6250,14 +6372,15 @@ function movePlayerToBench(target) {
     return;
   }
 
-  const playerId = state.lineup.slots[target.index].occupantId;
+  const lineup = getActiveLineup();
+  const playerId = lineup.slots[target.index].occupantId;
 
   if (!playerId) {
     return;
   }
 
-  state.lineup.slots[target.index].occupantId = null;
-  state.lineup.benchIds.unshift(playerId);
+  lineup.slots[target.index].occupantId = null;
+  lineup.benchIds.unshift(playerId);
   state.selectedTarget = null;
   persistState();
   renderAll();
@@ -6266,15 +6389,17 @@ function movePlayerToBench(target) {
 function fillEmptySlotsFromBench() {
   let changed = false;
 
-  state.lineup.slots.forEach((slot) => {
+  const lineup = getActiveLineup();
+
+  lineup.slots.forEach((slot) => {
     if (!slot.occupantId) {
-      const availableBenchIndex = state.lineup.benchIds.findIndex((playerId) => !isPlayerAbsent(playerId));
+      const availableBenchIndex = lineup.benchIds.findIndex((playerId) => !isPlayerAbsent(playerId));
 
       if (availableBenchIndex === -1) {
         return;
       }
 
-      slot.occupantId = state.lineup.benchIds.splice(availableBenchIndex, 1)[0];
+      slot.occupantId = lineup.benchIds.splice(availableBenchIndex, 1)[0];
       changed = true;
     }
   });
@@ -6292,16 +6417,29 @@ function resetLineup() {
   const manualAbsentIds = getManualAbsentIds();
   const effectiveAbsentIds = getEffectiveAbsentIds();
   const availablePlayers = state.players.filter((player) => !effectiveAbsentIds.includes(player.id));
-  state.lineup = buildLineup(availablePlayers, state.config.playersOnField, state.lineup.formation, state.config.sportType);
-  state.lineup.absentIds = manualAbsentIds;
+  const formation = state.lineup.formation;
+  const rebuilt = buildLineup(availablePlayers, state.config.playersOnField, formation, state.config.sportType);
   effectiveAbsentIds.forEach((playerId) => {
-    if (!state.lineup.benchIds.includes(playerId)) {
-      state.lineup.benchIds.push(playerId);
+    if (!rebuilt.benchIds.includes(playerId)) {
+      rebuilt.benchIds.push(playerId);
     }
   });
+
+  if (lineupView === "adjusted") {
+    delete rebuilt.absentIds;
+    state.adjustedLineup = rebuilt;
+  } else {
+    rebuilt.absentIds = manualAbsentIds;
+    state.lineup = rebuilt;
+  }
+
   state.selectedTarget = null;
   persistState();
-  setStatus(exportStatus, "Lineup reset to squad order.", false);
+  setStatus(
+    exportStatus,
+    lineupView === "adjusted" ? "Second half reset to squad order." : "Starting team reset to squad order.",
+    false,
+  );
   renderAll();
 }
 
@@ -6312,35 +6450,47 @@ function setFormation(formation) {
 
   const manualAbsentIds = getManualAbsentIds();
   const effectiveAbsentIds = getEffectiveAbsentIds();
-  const orderedPlayers = [
-    ...state.lineup.slots.map((slot) => slot.occupantId).filter((playerId) => Boolean(playerId) && !effectiveAbsentIds.includes(playerId)),
-    ...state.lineup.benchIds.filter((playerId) => !effectiveAbsentIds.includes(playerId)),
-  ];
-  const freshSlots = buildFormationSlots(formation, state.config.playersOnField, state.config.sportType).map((slot, index) => ({
-    ...slot,
-    occupantId: orderedPlayers[index] || null,
-  }));
-
-  state.lineup = {
-    formation,
-    sportType: state.config.sportType,
-    slots: freshSlots,
-    benchIds: [...orderedPlayers.slice(freshSlots.length), ...effectiveAbsentIds.filter((playerId) => !orderedPlayers.includes(playerId))],
-    absentIds: manualAbsentIds,
-  };
+  ensureAdjustedLineup();
+  state.lineup = rebuildLineupForFormation(state.lineup, formation, effectiveAbsentIds, manualAbsentIds);
+  state.adjustedLineup = rebuildLineupForFormation(state.adjustedLineup, formation, effectiveAbsentIds);
   state.config.selectedFormation = formation;
   state.selectedTarget = null;
   persistState();
   renderAll();
 }
 
+function rebuildLineupForFormation(lineup, formation, effectiveAbsentIds, absentIds = null) {
+  const orderedPlayers = [
+    ...lineup.slots.map((slot) => slot.occupantId).filter((playerId) => Boolean(playerId) && !effectiveAbsentIds.includes(playerId)),
+    ...lineup.benchIds.filter((playerId) => !effectiveAbsentIds.includes(playerId)),
+  ];
+  const freshSlots = buildFormationSlots(formation, state.config.playersOnField, state.config.sportType).map((slot, index) => ({
+    ...slot,
+    occupantId: orderedPlayers[index] || null,
+  }));
+  const nextLineup = {
+    formation,
+    sportType: state.config.sportType,
+    slots: freshSlots,
+    benchIds: [...orderedPlayers.slice(freshSlots.length), ...effectiveAbsentIds.filter((playerId) => !orderedPlayers.includes(playerId))],
+  };
+
+  if (absentIds) {
+    nextLineup.absentIds = absentIds;
+  }
+
+  return nextLineup;
+}
+
 function targetHasPlayer(target) {
+  const lineup = getActiveLineup();
+
   if (target.type === "slot") {
-    return Boolean(state.lineup.slots[target.index]?.occupantId);
+    return Boolean(lineup.slots[target.index]?.occupantId);
   }
 
   if (target.type === "bench") {
-    return Boolean(state.lineup.benchIds[target.index]);
+    return Boolean(lineup.benchIds[target.index]);
   }
 
   return false;
@@ -6359,9 +6509,10 @@ function isSelected(type, index) {
 }
 
 function describeSelection(target) {
+  const lineup = getActiveLineup();
   const player = target.type === "slot"
-    ? findPlayer(state.lineup.slots[target.index].occupantId)
-    : findPlayer(state.lineup.benchIds[target.index]);
+    ? findPlayer(lineup.slots[target.index]?.occupantId)
+    : findPlayer(lineup.benchIds[target.index]);
 
   const availabilityText = player && isPlayerAbsent(player.id)
     ? isPlayerAbsentFromRsvp(player.id)
@@ -6379,12 +6530,14 @@ function getSelectedPlayer() {
     return null;
   }
 
+  const lineup = getActiveLineup();
+
   if (state.selectedTarget.type === "slot") {
-    return findPlayer(state.lineup.slots[state.selectedTarget.index]?.occupantId);
+    return findPlayer(lineup.slots[state.selectedTarget.index]?.occupantId);
   }
 
   if (state.selectedTarget.type === "bench") {
-    return findPlayer(state.lineup.benchIds[state.selectedTarget.index]);
+    return findPlayer(lineup.benchIds[state.selectedTarget.index]);
   }
 
   return null;
@@ -6466,18 +6619,24 @@ function markPlayerAbsent(playerId) {
     return;
   }
 
+  if (!state.lineup.absentIds) {
+    state.lineup.absentIds = [];
+  }
+
   if (!getManualAbsentIds().includes(playerId)) {
     state.lineup.absentIds.push(playerId);
   }
 
-  const slot = state.lineup.slots.find((candidate) => candidate.occupantId === playerId);
+  [state.lineup, state.adjustedLineup].filter(Boolean).forEach((lineup) => {
+    const slot = lineup.slots.find((candidate) => candidate.occupantId === playerId);
 
-  if (slot) {
-    slot.occupantId = null;
-  }
+    if (slot) {
+      slot.occupantId = null;
+    }
 
-  state.lineup.benchIds = state.lineup.benchIds.filter((id) => id !== playerId);
-  state.lineup.benchIds.unshift(playerId);
+    lineup.benchIds = lineup.benchIds.filter((id) => id !== playerId);
+    lineup.benchIds.unshift(playerId);
+  });
   state.selectedTarget = null;
   persistState();
   setStatus(exportStatus, `${player.name} marked absent and moved to the bench.`, false);
@@ -6518,21 +6677,30 @@ function upsertCurrentTeam() {
   }
 }
 
-function createLineupSnapshot(runtimeState) {
+function snapshotLineupAssignments(lineup, players) {
   return {
-    formation: runtimeState.lineup.formation,
-    slotAssignments: runtimeState.lineup.slots.map((slot) => {
-      const player = slot.occupantId ? runtimeState.players.find((candidate) => candidate.id === slot.occupantId) : null;
+    slotAssignments: lineup.slots.map((slot) => {
+      const player = slot.occupantId ? players.find((candidate) => candidate.id === slot.occupantId) : null;
       return player ? player.name : null;
     }),
-    bench: runtimeState.lineup.benchIds
-      .map((playerId) => runtimeState.players.find((candidate) => candidate.id === playerId))
+    bench: lineup.benchIds
+      .map((playerId) => players.find((candidate) => candidate.id === playerId))
       .filter(Boolean)
       .map((player) => player.name),
+  };
+}
+
+function createLineupSnapshot(runtimeState) {
+  const adjustedLineup = runtimeState.adjustedLineup || cloneLineup(runtimeState.lineup);
+
+  return {
+    formation: runtimeState.lineup.formation,
+    ...snapshotLineupAssignments(runtimeState.lineup, runtimeState.players),
     absent: (runtimeState.lineup.absentIds || [])
       .map((playerId) => runtimeState.players.find((candidate) => candidate.id === playerId))
       .filter(Boolean)
       .map((player) => player.name),
+    adjusted: snapshotLineupAssignments(adjustedLineup, runtimeState.players),
   };
 }
 
@@ -6557,7 +6725,7 @@ function switchTeam(teamId) {
   state.activeTeamId = record.id;
   state.config = runtime.config;
   state.players = runtime.players;
-  state.lineup = runtime.lineup;
+  installHydratedLineups(runtime);
   state.selectedEventId = getActiveTeamEvents()[0]?.id || null;
   state.selectedContactIds = [];
   state.selectedTarget = null;
@@ -6595,6 +6763,8 @@ function createNewTeamDraft() {
   state.config = normaliseConfig(blankConfig);
   state.players = [];
   state.lineup = buildLineup([], state.config.playersOnField, state.config.selectedFormation, state.config.sportType);
+  state.adjustedLineup = cloneLineup(state.lineup);
+  lineupView = "starting";
   state.contactsByTeamId[state.activeTeamId] = [];
   state.eventsByTeamId[state.activeTeamId] = [];
   state.rsvpsByEventId = state.rsvpsByEventId || {};
@@ -6689,6 +6859,8 @@ function deleteCurrentTeam() {
     });
     state.players = [];
     state.lineup = buildLineup([], state.config.playersOnField, state.config.selectedFormation, state.config.sportType);
+    state.adjustedLineup = cloneLineup(state.lineup);
+    lineupView = "starting";
     state.contactsByTeamId = {};
     state.eventsByTeamId = {};
     state.rsvpsByEventId = {};
@@ -6711,7 +6883,7 @@ function deleteCurrentTeam() {
   state.activeTeamId = nextTeam.id;
   state.config = runtime.config;
   state.players = runtime.players;
-  state.lineup = runtime.lineup;
+  installHydratedLineups(runtime);
   state.selectedEventId = chooseNextSelectedEventId({
     currentSelectedEventId: null,
     activeTeamId: nextTeam.id,
@@ -7359,7 +7531,7 @@ function activateTeamForEventLink(eventId) {
     state.activeTeamId = record.id;
     state.config = runtime.config;
     state.players = runtime.players;
-    state.lineup = runtime.lineup;
+    installHydratedLineups(runtime);
     state.selectedContactIds = [];
     state.selectedTarget = null;
   }
@@ -7455,7 +7627,7 @@ async function copyLineupImage() {
         "image/png": blob,
       }),
     ]);
-    setStatus(exportStatus, "Lineup image copied to the clipboard.", false);
+    setStatus(exportStatus, "Starting team and second half copied to the clipboard.", false);
   } catch (error) {
     setStatus(exportStatus, "Unable to copy the image right now.", true);
   }
@@ -7480,21 +7652,40 @@ async function downloadLineupImage() {
   }
 }
 
-function getExportCanvasSize() {
-  const width = 1400;
-  const sportType = state.config.sportType || "football";
+function getExportLineups() {
+  ensureAdjustedLineup();
 
-  if (sportType !== "softball") {
-    return { width, height: 2000 };
-  }
-
-  const frame = getExportFrame(width, 2000);
-  const benchRows = Math.max(1, Math.ceil(state.lineup.benchIds.length / 2));
-  const height = Math.max(1960, frame.benchCardsY + benchRows * 114 + 80);
-  return { width, height };
+  return [
+    { title: "Starting team", lineup: state.lineup },
+    { title: "Second half", lineup: state.adjustedLineup },
+  ];
 }
 
-function getExportFrame(width) {
+function getExportCanvasSize() {
+  const width = 1400;
+  return { width, height: layoutExportSections(width).height };
+}
+
+function layoutExportSections(width) {
+  const headerBottom = 190;
+  const sectionGap = 56;
+  let cursor = headerBottom;
+  const sections = getExportLineups().map((section) => {
+    const titleY = cursor + 52;
+    const frame = getExportFrame(width, cursor + 84);
+    const benchRows = Math.max(1, Math.ceil((section.lineup.benchIds || []).filter(Boolean).length / 2));
+    const bottom = frame.benchCardsY + benchRows * 114 + 16;
+    cursor = bottom + sectionGap;
+    return { ...section, titleY, frame, bottom };
+  });
+
+  return {
+    sections,
+    height: sections[sections.length - 1].bottom + 40,
+  };
+}
+
+function getExportFrame(width, pitchTop = 188) {
   const sportType = state.config.sportType || "football";
 
   if (sportType === "softball") {
@@ -7502,7 +7693,7 @@ function getExportFrame(width) {
     const fieldHeight = Math.round(fieldWidth * 1.2);
     const pitchRect = {
       x: Math.round((width - fieldWidth) / 2),
-      y: 188,
+      y: pitchTop,
       width: fieldWidth,
       height: fieldHeight,
       radius: 40,
@@ -7515,16 +7706,18 @@ function getExportFrame(width) {
     };
   }
 
+  const pitchRect = {
+    x: 90,
+    y: pitchTop,
+    width: width - 180,
+    height: 1360,
+    radius: 42,
+  };
+
   return {
-    pitchRect: {
-      x: 90,
-      y: 220,
-      width: width - 180,
-      height: 1360,
-      radius: 42,
-    },
-    benchTitleY: 1675,
-    benchCardsY: 1700,
+    pitchRect,
+    benchTitleY: pitchRect.y + pitchRect.height + 64,
+    benchCardsY: pitchRect.y + pitchRect.height + 96,
   };
 }
 
@@ -7534,12 +7727,16 @@ async function createLineupBlob() {
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
+  const { sections } = layoutExportSections(width);
 
   drawExportBackground(context, canvas.width, canvas.height);
-  drawExportPitch(context, canvas.width, canvas.height);
   drawExportHeader(context, canvas.width);
-  drawExportPlayers(context, canvas.width, canvas.height);
-  drawExportBench(context, canvas.width, canvas.height);
+  sections.forEach((section) => {
+    drawExportSectionTitle(context, section.title, section.titleY);
+    drawExportPitch(context, canvas.width, section.frame.pitchRect);
+    drawExportPlayers(context, section.lineup, section.frame.pitchRect);
+    drawExportBench(context, canvas.width, section.lineup, section.frame);
+  });
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -7558,6 +7755,13 @@ function drawExportBackground(context, width, height) {
   gradient.addColorStop(1, "#dcebd8");
   context.fillStyle = gradient;
   context.fillRect(0, 0, width, height);
+}
+
+function drawExportSectionTitle(context, title, y) {
+  context.fillStyle = "#102315";
+  context.font = "700 42px 'Space Grotesk', sans-serif";
+  context.textAlign = "left";
+  context.fillText(title, 92, y);
 }
 
 function drawExportHeader(context, width) {
@@ -7779,8 +7983,7 @@ function drawExportSoftballField(context, pitchRect) {
   context.restore();
 }
 
-function drawExportPitch(context, width, height) {
-  const { pitchRect } = getExportFrame(width, height);
+function drawExportPitch(context, width, pitchRect) {
   const sportType = state.config.sportType || "football";
   if (sportType === "rugby") {
     drawExportRugbyField(context, width, pitchRect);
@@ -7793,11 +7996,10 @@ function drawExportPitch(context, width, height) {
   }
 }
 
-function drawExportPlayers(context, width, height) {
-  const { pitchRect } = getExportFrame(width, height);
+function drawExportPlayers(context, lineup, pitchRect) {
   const sportType = state.config.sportType || "football";
 
-  state.lineup.slots.forEach((slot) => {
+  lineup.slots.forEach((slot) => {
     if (!slot.occupantId) {
       return;
     }
@@ -7834,9 +8036,8 @@ function drawExportPlayers(context, width, height) {
   });
 }
 
-function drawExportBench(context, width, height) {
-  const benchPlayers = state.lineup.benchIds.map((playerId) => findPlayer(playerId)).filter(Boolean);
-  const frame = getExportFrame(width, height);
+function drawExportBench(context, width, lineup, frame) {
+  const benchPlayers = lineup.benchIds.map((playerId) => findPlayer(playerId)).filter(Boolean);
 
   context.fillStyle = "#102315";
   context.font = "700 34px 'Space Grotesk', sans-serif";
@@ -7890,12 +8091,6 @@ function drawExportBench(context, width, height) {
       28,
     );
   });
-
-  if (benchPlayers.length > 6) {
-    context.fillStyle = "#55705f";
-    context.font = "600 22px 'Barlow', sans-serif";
-    context.fillText("Tip: use Download PNG for a full-size copy.", 92, height - 44);
-  }
 }
 
 function drawBox(context, x, y, width, height, anchoredBottom) {
