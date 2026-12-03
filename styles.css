@@ -2628,6 +2628,15 @@ textarea {
   border-color: var(--brand-strong);
 }
 
+.player-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 4px 6px;
+  max-width: 100%;
+}
+
 .player-name {
   font-family: "Space Grotesk", sans-serif;
   font-size: 0.98rem;
@@ -2635,6 +2644,15 @@ textarea {
   line-height: 1.05;
   color: #10161d;
   text-shadow: none;
+}
+
+.player-counterpart {
+  color: #26429a;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  max-width: 100%;
 }
 
 .pitch--cricket .player-name {
@@ -2659,6 +2677,10 @@ textarea {
 
 .pitch--softball .player-name {
   font-size: 0.86rem;
+}
+
+.pitch--softball .player-counterpart {
+  font-size: 0.58rem;
 }
 
 .pitch--softball .player-meta {
@@ -2697,8 +2719,13 @@ textarea {
   color: #10161d;
 }
 
+.player-token.goalkeeper .player-counterpart {
+  color: #5c3d08;
+}
+
 .player-token.empty .player-name,
-.player-token.empty .player-meta {
+.player-token.empty .player-meta,
+.player-token.empty .player-counterpart {
   color: rgba(255, 255, 255, 0.96);
 }
 
@@ -3536,6 +3563,10 @@ textarea {
     font-size: 0.72rem;
   }
 
+  .player-counterpart {
+    font-size: 0.54rem;
+  }
+
   .player-meta {
     font-size: 0.56rem;
   }
@@ -3570,6 +3601,10 @@ textarea {
 
   .player-name {
     font-size: 0.66rem;
+  }
+
+  .player-counterpart {
+    font-size: 0.5rem;
   }
 
   .player-meta {

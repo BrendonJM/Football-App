@@ -2132,6 +2132,39 @@ function ensureAdjustedLineup() {
   return state.adjustedLineup;
 }
 
+function getComparisonLineup() {
+  if (lineupView === "adjusted") {
+    return state.lineup;
+  }
+
+  return ensureAdjustedLineup();
+}
+
+function getSlotComparison(index, activePlayerId) {
+  const otherSlot = getComparisonLineup()?.slots?.[index];
+
+  if (!otherSlot) {
+    return null;
+  }
+
+  const otherPlayerId = otherSlot.occupantId || null;
+
+  if (otherPlayerId === (activePlayerId || null)) {
+    return null;
+  }
+
+  const otherPlayer = otherPlayerId ? findPlayer(otherPlayerId) : null;
+  const viewingSecondHalf = lineupView === "adjusted";
+
+  return {
+    label: viewingSecondHalf ? "1st" : "2nd",
+    name: otherPlayer ? otherPlayer.name : "Open",
+    title: viewingSecondHalf
+      ? `Starting team: ${otherPlayer ? otherPlayer.name : "open slot"}`
+      : `Second half: ${otherPlayer ? otherPlayer.name : "open slot"}`,
+  };
+}
+
 function installHydratedLineups(runtime) {
   state.lineup = runtime.lineup;
   state.adjustedLineup = runtime.adjustedLineup || cloneLineup(runtime.lineup);
@@ -6056,6 +6089,10 @@ function renderPitch() {
           ? "Absent"
           : slot.positionLabel
         : "Tap to place";
+      const comparison = getSlotComparison(index, player?.id);
+      const comparisonMarkup = comparison
+        ? `<span class="player-counterpart" title="${escapeHtml(comparison.title)}">${escapeHtml(comparison.label)} ${escapeHtml(comparison.name)}</span>`
+        : "";
 
       return `
         <div
@@ -6071,7 +6108,10 @@ function renderPitch() {
             data-target-index="${index}"
             data-empty="${player ? "false" : "true"}"
           >
-            <span class="player-name">${player ? escapeHtml(player.name) : "Open Slot"}</span>
+            <span class="player-name-row">
+              <span class="player-name">${player ? escapeHtml(player.name) : "Open Slot"}</span>
+              ${comparisonMarkup}
+            </span>
             <span class="player-meta">${escapeHtml(playerMeta)}</span>
           </button>
         </div>
